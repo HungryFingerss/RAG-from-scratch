@@ -1,0 +1,7 @@
+answer_model: openai/gpt-oss-120b
+judge: claude_code
+temperature: 0
+corpus_dir: data/processed
+questions_file: eval/test_questions.csv
+runs_dir: runs
+tokens_per_minute: 8000
