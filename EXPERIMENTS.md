@@ -13,7 +13,7 @@ the run folder ends with it (`runs/2026-12-02_15-16-28_exp1a`), and the write-up
 | **exp1b** | whole book, all files | all 6 documents (~40,000 tokens) + question | 1 question only | ✅ done: 413 too large (33,850 tokens vs 8,000 limit) |
 | **exp1c** | whole book, FAQ files | the 4 small FAQ documents (~4,600 tokens) + question | 15 (q23–q32 + 5 none) | ✅ done: 10/10 correct, none refused 5/5 |
 | **exp1d** | documents or instruction? | the 4 FAQ files + question, but 1A's instruction ("if not sure...") | 5 (none only) | ✅ done: refused 4/5 (answered drones) |
-| **exp2** | BM25 (keyword search) | a few chunks found by matching words + question | all 37 | ⬜ next |
+| **exp2** | BM25 (keyword search) | a few chunks found by matching words + question | all 37 | ✅ done: 12/32 correct, only 2 wrong, refused 17; none 5/5. hit@5 10/32 |
 | **exp3** | embeddings (meaning search) | a few chunks found by meaning + question | all 37 | ⬜ |
 | **exp4** | hybrid | chunks from BM25 and embeddings, merged + question | all 37 | ⬜ |
 | **exp5** | chunking and top-k | same search, different chunk sizes / overlap / number of chunks | all 37 | ⬜ |

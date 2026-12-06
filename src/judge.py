@@ -5,7 +5,7 @@ import config
 import questions
 
 SETTINGS = config.load_config()
-JUDGE_PROMPT_VERSION = "judge_v1"
+JUDGE_PROMPT_VERSION = "judge_v2"
 VERDICTS = ["correct", "partial", "wrong", "refused"]
 
 with open(f"prompts/{JUDGE_PROMPT_VERSION}.txt", encoding="utf-8") as f:

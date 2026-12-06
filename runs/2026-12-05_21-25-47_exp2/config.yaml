@@ -1,0 +1,13 @@
+answer_model: openai/gpt-oss-120b
+judge: claude_code
+judge_model: sonnet
+temperature: 0
+corpus_dir: data/processed
+questions_file: eval/test_questions.csv
+runs_dir: runs
+tokens_per_minute: 8000
+chunk_size: 1500
+chunk_overlap: 200
+index_dir: index
+retrieval_top_k: 5
+retrieval_tokenizer: tokenize_split
