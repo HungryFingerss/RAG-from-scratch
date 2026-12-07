@@ -5,6 +5,7 @@ import chunker
 import questions
 import bm25
 import dense
+import hybrid
 
 KS = [1, 3, 5]
 TYPES = ["exact", "paraphrase", "multi"]
@@ -20,28 +21,33 @@ def evidence_span(texts, file_name, evidence):
     return start, start + len(evidence)
 
 
+def overlaps(chunk, file_name, span):
+    # The one definition of "this chunk holds (part of) the evidence": same file, and the ranges overlap.
+    # Used here for retrieval hits and by citations.py for "cites the evidence".
+    ev_start, ev_end = span
+    return chunk["source_file"] == file_name and chunk["start"] < ev_end and ev_start < chunk["end"]
+
+
 def first_hit_rank(ranked_chunks, file_name, span):
     # Rank (1 = best) of the first chunk from the same file that overlaps the evidence.
-    ev_start, ev_end = span
     for rank, (chunk, _score) in enumerate(ranked_chunks, start=1):   # _ = not used here
-        if chunk["source_file"] != file_name:
-            continue
-        if chunk["start"] < ev_end and ev_start < chunk["end"]:
+        if overlaps(chunk, file_name, span):
             return rank
-    return None   # cannot happen with a valid span: some chunk always covers it
+    return None   # not in the list: possible for hybrid, which only ranks its pool (top 20 of each search)
 
 
 def question_rank(search, index, q, texts):
-    # search is a function: bm25.search or dense.search (same inputs, same output).
+    # search is a function: bm25.search, dense.search or hybrid.search (same inputs, same output).
     # Rank every chunk once; the question's rank is where its evidence first shows up.
     # Multi questions need both passages, so their rank is the later of the two.
+    # None = the evidence is not in the list at all (hybrid's pool), which counts as a miss.
     ranked = search(index, q["question"], len(index["chunks"]))
 
     rank = first_hit_rank(ranked, q["source_file"], evidence_span(texts, q["source_file"], q["evidence"]))
     if q["type"] == "multi":
         span_2 = evidence_span(texts, q["source_file_2"], q["evidence_2"])
         rank_2 = first_hit_rank(ranked, q["source_file_2"], span_2)
-        rank = max(rank, rank_2)
+        rank = None if rank is None or rank_2 is None else max(rank, rank_2)
     return rank
 
 
@@ -57,8 +63,12 @@ def law_share(search, index, question_list, k):
     return law, total
 
 
+def is_hit(r, k):
+    return r is not None and r <= k
+
+
 def hit_cell(ranks, k):
-    hits = sum(1 for r in ranks if r <= k)
+    hits = sum(1 for r in ranks if is_hit(r, k))
     return f"{hits}/{len(ranks)} ({hits * 100 // len(ranks)}%)"
 
 
@@ -72,6 +82,8 @@ def print_table(name, answerable, ranks):
 
 
 def rank_cell(r):
+    if r is None:
+        return "- miss"
     return f"{r}" if r <= max(KS) else f"{r} miss"
 
 
@@ -86,10 +98,14 @@ if __name__ == "__main__":
     all_questions = questions.load_questions(settings["questions_file"])
     answerable = [q for q in all_questions if q["type"] != "none"]
 
-    # name -> (search function, index). Both are built once, then used for every question.
+    # name -> (search function, index). Each index is built once, then used for every question.
+    # Hybrid is made from the SAME two indexes, so all three methods share them.
+    bm25_index = bm25.build_index(chunks, bm25.TOKENIZERS[tokenizer_name])
+    dense_index = dense.load_index(settings["index_dir"])
     methods = {
-        f"bm25 ({tokenizer_name})": (bm25.search, bm25.build_index(chunks, bm25.TOKENIZERS[tokenizer_name])),
-        "dense": (dense.search, dense.load_index(settings["index_dir"])),
+        f"bm25 ({tokenizer_name})": (bm25.search, bm25_index),
+        "dense": (dense.search, dense_index),
+        "hybrid": (hybrid.search, hybrid.combine(chunks, bm25_index, dense_index)),
     }
     names = list(methods)
 
@@ -106,26 +122,32 @@ if __name__ == "__main__":
         print_table(name, answerable, ranks[name])
 
     # (b) one line per question: how far down was the evidence, for each method?
-    print(f"{'id':<5} {'type':<11}" + "".join(f"{n:>16}" for n in names))
+    print(f"{'id':<5} {'type':<11}" + "".join(f"{n:>23}" for n in names))
     for q in answerable:
-        cells = "".join(f"{rank_cell(ranks[n][q['id']]):>16}" for n in names)
+        cells = "".join(f"{rank_cell(ranks[n][q['id']]):>23}" for n in names)
         print(f"{q['id']:<5} {q['type']:<11}{cells}")
     print()
 
     # Who found what (hit = rank <= top_k, the k the RAG runs use).
-    a, b = names
-    found = {n: {q["id"] for q in answerable if ranks[n][q["id"]] <= top_k} for n in names}
-    print(f"hits at k={top_k}:")
+    a, b, h = names
+    found = {n: {q["id"] for q in answerable if is_hit(ranks[n][q["id"]], top_k)} for n in names}
+    print(f"hits at k={top_k}, bm25 vs dense:")
     print(f"  both:              {sorted(found[a] & found[b])}")
     print(f"  only {a}: {sorted(found[a] - found[b])}")
     print(f"  only {b}:            {sorted(found[b] - found[a])}")
     print(f"  neither:           {sorted({q['id'] for q in answerable} - found[a] - found[b])}")
     print()
 
+    # What merging cost and what it bought.
+    print(f"hybrid vs the two alone, at k={top_k}:")
+    print(f"  hybrid lost   (bm25 or dense found it, hybrid didn't): {sorted((found[a] | found[b]) - found[h])}")
+    print(f"  hybrid gained (neither alone found it, hybrid did):    {sorted(found[h] - found[a] - found[b])}")
+    print()
+
     # (c) law share of the retrieved slots, over all questions (same as the exp2 number).
     law_chunks = sum(1 for c in chunks if c["source_file"] in LAW_FILES)
     print(f"law share (CMVR + MVAct), top {top_k} of all {len(all_questions)} questions:")
-    print(f"  {'whole corpus':<16} {law_chunks}/{len(chunks)} chunks ({law_chunks * 100 // len(chunks)}%)")
+    print(f"  {'whole corpus':<22} {law_chunks}/{len(chunks)} chunks ({law_chunks * 100 // len(chunks)}%)")
     for name, (search, index) in methods.items():
         law, total = law_share(search, index, all_questions, top_k)
-        print(f"  {name:<16} {law}/{total} slots ({law * 100 // total}%)")
+        print(f"  {name:<22} {law}/{total} slots ({law * 100 // total}%)")

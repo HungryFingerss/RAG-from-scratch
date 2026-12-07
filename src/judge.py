@@ -1,8 +1,7 @@
 import sys
-import json
-import subprocess
 import config
 import questions
+import claude_cli
 
 SETTINGS = config.load_config()
 JUDGE_PROMPT_VERSION = "judge_v2"
@@ -19,42 +18,13 @@ def failed(message):
 def judge(question, golden, evidence, answer):
     prompt = TEMPLATE.format(question=question, golden=golden, evidence=evidence, answer=answer)
 
-    command = [
-        "claude", "-p",
-        "--tools", "",
-        "--model", SETTINGS["judge_model"],
-        "--no-session-persistence",
-    ]
-
-    # Run Claude Code; the prompt goes in through stdin (input=...), not on the command line.
-    try:
-        result = subprocess.run(
-            command,
-            input=prompt,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            timeout=120,
-        )
-    except subprocess.TimeoutExpired:
-        return failed("judge timed out after 120 seconds")
-    except FileNotFoundError:
-        return failed("the claude command was not found")
-
-    if result.returncode != 0:
-        return failed(f"claude exited with code {result.returncode}: {result.stderr.strip()}")
-
-    # Cut out the JSON: from the first { to the last }. Anything around it is ignored.
-    reply = result.stdout
-    start = reply.find("{")
-    end = reply.rfind("}")
-    if start == -1 or end == -1:
-        return failed(f"no JSON in the reply: {reply}")
-
-    try:
-        data = json.loads(reply[start:end + 1])
-    except json.JSONDecodeError:
-        return failed(f"the JSON did not parse: {reply}")
+    # Calling Claude Code and cutting out the JSON live in claude_cli.py (shared with grounded.py).
+    reply, error = claude_cli.ask(prompt, SETTINGS["judge_model"])
+    if error:
+        return failed(error)
+    data, error = claude_cli.cut_json(reply)
+    if error:
+        return failed(error)
 
     verdict = data.get("verdict")
     if verdict not in VERDICTS:

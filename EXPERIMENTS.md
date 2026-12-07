@@ -15,7 +15,7 @@ the run folder ends with it (`runs/2026-12-02_15-16-28_exp1a`), and the write-up
 | **exp1d** | documents or instruction? | the 4 FAQ files + question, but 1A's instruction ("if not sure...") | 5 (none only) | ✅ done: refused 4/5 (answered drones) |
 | **exp2** | BM25 (keyword search) | a few chunks found by matching words + question | all 37 | ✅ done: 11/32 correct, 3 partial, only 1 wrong, refused 17; none 5/5. hit@5 10/32 |
 | **exp3** | embeddings (meaning search) | a few chunks found by meaning + question | all 37 | ✅ done: 22/32 correct, 2 partial, but 5 wrong, refused 3; none 5/5. hit@5 19/32 |
-| **exp4** | hybrid | chunks from BM25 and embeddings, merged + question | all 37 | ⬜ |
+| **exp4** | hybrid | chunks from BM25 and embeddings, merged + question | all 37 | ❌ 4a retrieval only: hit@5 16/32 < dense 19 (gained q29, q31, lost 5); not run with answers. ✅ 4b dense + citations: 23/32 correct, 3 wrong, refused 4; none 5/5. 70/70 valid citations, 17/28 grounded (judge unchecked) |
 | **exp5** | chunking and top-k | same search, different chunk sizes / overlap / number of chunks | all 37 | ⬜ |
 | **exp6** | file vs vector database | (speed test, not an answer test) | n/a | ⬜ |
 | **exp7** | contextual retrieval + reranking | better chunks: context added, results reordered | all 37 | ⬜ |
