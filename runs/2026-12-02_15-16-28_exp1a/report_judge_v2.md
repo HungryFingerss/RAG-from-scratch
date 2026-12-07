@@ -4,7 +4,7 @@ Judge: judge_v2 (sonnet)
 
 | type | correct | partial | wrong | refused | not graded |
 |---|---|---|---|---|---|
-| exact (9) | 0 | 0 | 9 | 0 | 0 |
+| exact (9) | 0 | 1 | 8 | 0 | 0 |
 | paraphrase (17) | 9 | 0 | 8 | 0 | 0 |
 | multi (6) | 0 | 0 | 5 | 1 | 0 |
 
