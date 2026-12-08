@@ -29,24 +29,47 @@ def overlaps(chunk, file_name, span):
 
 
 def first_hit_rank(ranked_chunks, file_name, span):
-    # Rank (1 = best) of the first chunk from the same file that overlaps the evidence.
+    # OLD metric ("touch"): rank (1 = best) of the first chunk from the same file that overlaps the evidence at all.
+    # Kept only to show how much the new metric changes things.
     for rank, (chunk, _score) in enumerate(ranked_chunks, start=1):   # _ = not used here
         if overlaps(chunk, file_name, span):
             return rank
     return None   # not in the list: possible for hybrid, which only ranks its pool (top 20 of each search)
 
 
-def question_rank(search, index, q, texts):
-    # search is a function: bm25.search, dense.search or hybrid.search (same inputs, same output).
-    # Rank every chunk once; the question's rank is where its evidence first shows up.
-    # Multi questions need both passages, so their rank is the later of the two.
-    # None = the evidence is not in the list at all (hybrid's pool), which counts as a miss.
-    ranked = search(index, q["question"], len(index["chunks"]))
+def covering_rank(ranked_chunks, file_name, span, text):
+    # NEW metric ("cover"): the rank at which the chunks so far TOGETHER contain every non-space
+    # character of the evidence. A chunk that only touches the first line of a rule is not enough.
+    ev_start, ev_end = span
+    missing = {i for i in range(ev_start, ev_end) if not text[i].isspace()}
+    for rank, (chunk, _score) in enumerate(ranked_chunks, start=1):
+        if chunk["source_file"] == file_name:
+            missing -= set(range(chunk["start"], chunk["end"]))
+            if not missing:
+                return rank
+    return None   # never fully covered by the ranked list: a miss
 
-    rank = first_hit_rank(ranked, q["source_file"], evidence_span(texts, q["source_file"], q["evidence"]))
+
+def question_rank(search, index, q, texts, metric="cover"):
+    # search is a function: bm25.search, dense.search or hybrid.search (same inputs, same output).
+    # Rank every chunk once; the question's rank is where its evidence is found (metric "cover" or old "touch").
+    # Multi questions need both passages, so their rank is the later of the two.
+    # None = the evidence is never found in the list, which counts as a miss.
+    ranked = search(index, q["question"], len(index["chunks"]))
+    return evidence_rank(ranked, q, texts, metric)
+
+
+def evidence_rank(ranked, q, texts, metric="cover"):
+    # The same rule as question_rank, for a ranked list you already have (chunk_eval.py reuses it).
+    def passage_rank(file_name, evidence):
+        span = evidence_span(texts, file_name, evidence)
+        if metric == "touch":
+            return first_hit_rank(ranked, file_name, span)
+        return covering_rank(ranked, file_name, span, texts[file_name])
+
+    rank = passage_rank(q["source_file"], q["evidence"])
     if q["type"] == "multi":
-        span_2 = evidence_span(texts, q["source_file_2"], q["evidence_2"])
-        rank_2 = first_hit_rank(ranked, q["source_file_2"], span_2)
+        rank_2 = passage_rank(q["source_file_2"], q["evidence_2"])
         rank = None if rank is None or rank_2 is None else max(rank, rank_2)
     return rank
 
@@ -110,8 +133,19 @@ if __name__ == "__main__":
     names = list(methods)
 
     print(f"{len(chunks)} chunks, {len(answerable)} answerable questions")
-    print("a question is a hit at k if a chunk overlapping its evidence is in the top k")
+    print("a question is a hit at k if the top k chunks TOGETHER contain all of its evidence (metric: cover)")
     print("(multi: both evidence passages must be in the top k)")
+    print()
+
+    # The metric change, made visible: old "touch" vs new "cover" at k=top_k, per method.
+    print(f"metric check at k={top_k}: touch (old) vs cover (new)")
+    for name, (search, index) in methods.items():
+        touch = {q["id"]: question_rank(search, index, q, texts, metric="touch") for q in answerable}
+        cover = {q["id"]: question_rank(search, index, q, texts) for q in answerable}
+        t_hits = {i for i, r in touch.items() if is_hit(r, top_k)}
+        c_hits = {i for i, r in cover.items() if is_hit(r, top_k)}
+        print(f"  {name:<22} touch {len(t_hits):>2}/{len(answerable)}   cover {len(c_hits):>2}/{len(answerable)}"
+              f"   lost by the stricter rule: {sorted(t_hits - c_hits) or 'none'}")
     print()
 
     # (a) hit@k by type, one table per method.

@@ -107,6 +107,17 @@ def check_answer(q, answer, given_chunks, texts):
     return result
 
 
+def run_chunks(retrieval, default_dir):
+    # The chunks this run actually used. exp5+ record their index folder in retrieval.jsonl;
+    # older runs didn't, and used the default index/. Looking ids up in the WRONG folder would give
+    # different text with no error ("#12" is a different piece in index/sections than in index/).
+    dirs = {row.get("index_dir", default_dir) for row in retrieval.values()}
+    if len(dirs) != 1:
+        raise ValueError(f"one run, several index folders: {dirs}")
+    index_dir = dirs.pop()
+    return index_dir, {c["chunk_id"]: c for c in chunker.load_chunks(index_dir)}
+
+
 def load_jsonl(path):
     with open(path, encoding="utf-8") as f:
         return {row["question_id"]: row for row in map(json.loads, f)}
@@ -123,11 +134,11 @@ if __name__ == "__main__":
     settings = config.load_config()
 
     texts = corpus.load_corpus(settings["corpus_dir"])
-    chunk_by_id = {c["chunk_id"]: c for c in chunker.load_chunks(settings["index_dir"])}
     golden = {q["id"]: q for q in questions.load_questions(settings["questions_file"])}
     traces = load_jsonl(os.path.join(run_dir, "traces.jsonl"))
     grades = load_jsonl(os.path.join(run_dir, "grades_judge_v2.jsonl"))
     retrieval = load_jsonl(os.path.join(run_dir, "retrieval.jsonl"))
+    index_dir, chunk_by_id = run_chunks(retrieval, settings["index_dir"])
 
     rows = []
     for qid, t in traces.items():
@@ -144,7 +155,7 @@ if __name__ == "__main__":
         for r in rows:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
 
-    print(f"{len(rows)} answered questions (refusals skipped)\n")
+    print(f"{len(rows)} answered questions (refusals skipped), chunks from {index_dir}\n")
     print(f"{'id':<5} {'type':<11} {'verdict':<8} {'format':<7} {'cited/facts':>11} {'invalid':>8}  evidence")
     for r in rows:
         if r["evidence_retrieved"] is None:
@@ -171,7 +182,7 @@ if __name__ == "__main__":
     print(f"(b) fact sentences with a citation: {pct(cited, facts)}")
     print(f"    answers fully cited:           {pct(sum(1 for r in rows if r['cited_fact_sentences'] == r['fact_sentences']), len(rows))}")
     print(f"(c) cites the evidence chunk:      {pct(sum(1 for r in retrieved if r['cites_evidence']), len(retrieved))}"
-          f"  (of answered questions whose evidence was in the 5 chunks)")
+          f"  (of answered questions whose evidence was in the prompt)")
     print(f"format: {formats}")
     print("saved:", out_path)
 

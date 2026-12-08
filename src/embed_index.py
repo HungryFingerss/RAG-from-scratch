@@ -18,7 +18,9 @@ def count_tokens(model, text):
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     settings = config.load_config()
-    index_dir = settings["index_dir"]
+    # python src/embed_index.py              -> index/ (the config folder, as before)
+    # python src/embed_index.py index/c500   -> another chunk setting's folder
+    index_dir = sys.argv[1] if len(sys.argv) > 1 else settings["index_dir"]
 
     # 1. The chunks, in their saved order. Row i of the embeddings = chunks[i].
     chunks = chunker.load_chunks(index_dir)

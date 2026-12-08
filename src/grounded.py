@@ -3,10 +3,10 @@ import sys
 import json
 import config
 import corpus
-import chunker
 import questions
 import claude_cli
-from citations import load_jsonl, covers_all, evidence_spans, pct
+from citations import load_jsonl, pct, run_chunks
+from retrieval_eval import evidence_rank
 
 SETTINGS = config.load_config()
 GROUNDED_PROMPT_VERSION = "grounded_v1"
@@ -71,10 +71,10 @@ if __name__ == "__main__":
     run_dir = sys.argv[1]
 
     texts = corpus.load_corpus(SETTINGS["corpus_dir"])
-    chunk_by_id = {c["chunk_id"]: c for c in chunker.load_chunks(SETTINGS["index_dir"])}
     golden = {q["id"]: q for q in questions.load_questions(SETTINGS["questions_file"])}
     cites = load_jsonl(os.path.join(run_dir, "citations.jsonl"))      # made by citations.py
     retrieval = load_jsonl(os.path.join(run_dir, "retrieval.jsonl"))
+    index_dir, chunk_by_id = run_chunks(retrieval, SETTINGS["index_dir"])   # this run's own chunks
     grades = load_jsonl(os.path.join(run_dir, "grades_judge_v2.jsonl"))
 
     out_path = os.path.join(run_dir, f"{GROUNDED_PROMPT_VERSION}.jsonl")
@@ -101,8 +101,9 @@ if __name__ == "__main__":
 
     # ---- the four layers (32 answerable questions) ----
     answerable = [q for q in golden.values() if q["type"] != "none"]
+    # Retrieval hit = the chunks the model got TOGETHER contain all the evidence (the cover metric, as chunk_eval).
     hits = sum(1 for q in answerable
-               if covers_all([chunk_by_id[c["chunk_id"]] for c in retrieval[q["id"]]["chunks"]], evidence_spans(texts, q)))
+               if evidence_rank([(chunk_by_id[c["chunk_id"]], None) for c in retrieval[q["id"]]["chunks"]], q, texts) is not None)
 
     answered = [r for r in cites.values() if r["type"] != "none"]
     n_cites = sum(len(s["cites"]) for r in answered for s in r["sentences"])
@@ -117,7 +118,7 @@ if __name__ == "__main__":
 
     print()
     print(f"=== four layers: {os.path.basename(run_dir)} ===")
-    print(f"retrieval     hit@5                          {pct(hits, len(answerable))}")
+    print(f"retrieval     evidence in the prompt         {pct(hits, len(answerable))}   (chunks from {index_dir})")
     print(f"citation      valid                          {pct(n_cites - n_invalid, n_cites)}")
     print(f"              fact sentences cited           {pct(cited, facts)}")
     print(f"              cites the evidence chunk       {pct(sum(1 for r in retrieved if r['cites_evidence']), len(retrieved))}")
