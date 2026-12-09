@@ -20,17 +20,17 @@ def top_by_budget(index, query):
     return ranked[:n]
 
 
-if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf-8")
+def run_sections(exp_name, chunk_setting):
+    # The whole exp5 pipeline for one chunk folder: dense + budget + cite prompt. exp7 reuses it.
     settings = config.load_config()
-    index_dir = os.path.join(settings["index_dir"], CHUNK_SETTING)
+    index_dir = os.path.join(settings["index_dir"], chunk_setting)
 
     index = dense.load_index(index_dir)
     all_questions = questions.load_questions(settings["questions_file"])
 
     # Look before you send: how big will the prompts be? (4b: 5 chunks, ~7,300 chars of documents)
     sizes = [(len(top), len(build_documents(top))) for top in (top_by_budget(index, q["question"]) for q in all_questions)]
-    print(f"exp5: dense on {index_dir} ({len(index['chunks'])} chunks), budget {BUDGET:,} chars, "
+    print(f"{exp_name}: dense on {index_dir} ({len(index['chunks'])} chunks), budget {BUDGET:,} chars, "
           f"prompt {PROMPT_VERSION}, sleep {SLEEP_S} s")
     print(f"chunks per prompt:    min {min(n for n, _ in sizes)}, avg {sum(n for n, _ in sizes) / len(sizes):.1f}, "
           f"max {max(n for n, _ in sizes)}")
@@ -40,13 +40,14 @@ if __name__ == "__main__":
 
     retrieved = {}
 
-    # make_prompt for exp5: like 4b, but the chunks come from index/sections and their number follows the budget.
+    # make_prompt: like 4b, but the chunks come from the chosen folder and their number follows the budget.
+    # Only chunk["text"] goes into the prompt (build_documents); a "context" field is used by search only.
     def rag_prompt(template, q):
         top = top_by_budget(index, q["question"])
         retrieved[q["id"]] = [{"chunk_id": c["chunk_id"], "score": round(s, 3)} for c, s in top]
         return template.format(documents=build_documents(top), question=q["question"])
 
-    run_dir = runner.run("exp5", PROMPT_VERSION, all_questions, rag_prompt, SLEEP_S)
+    run_dir = runner.run(exp_name, PROMPT_VERSION, all_questions, rag_prompt, SLEEP_S)
 
     # index_dir is recorded: citations.py / grounded.py read it, so they look chunk ids up in THIS folder.
     retrieval_path = os.path.join(run_dir, "retrieval.jsonl")
@@ -57,3 +58,9 @@ if __name__ == "__main__":
                     "chunks": retrieved.get(q["id"], [])}
             f.write(json.dumps(line, ensure_ascii=False) + "\n")
     print("saved:", retrieval_path)
+    return run_dir
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    run_sections("exp5", CHUNK_SETTING)

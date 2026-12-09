@@ -1,0 +1,12 @@
+Document name: {name}
+
+<document>
+{document}
+</document>
+
+Here is the chunk we want to place within the whole document:
+<chunk>
+{chunk}
+</chunk>
+
+Give a short context (1–2 sentences) that places this chunk within the document, to improve search retrieval of the chunk. Reply with only the context and nothing else.

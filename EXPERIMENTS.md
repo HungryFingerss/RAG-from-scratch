@@ -18,7 +18,7 @@ the run folder ends with it (`runs/2026-12-02_15-16-28_exp1a`), and the write-up
 | **exp4** | hybrid | chunks from BM25 and embeddings, merged + question | all 37 | ❌ 4a retrieval only: hit@5 16/32 < dense 19 (gained q29, q31, lost 5); not run with answers. ✅ 4b dense + citations: 23/32 correct, 3 wrong, refused 4; none 5/5. 70/70 valid citations, 17/28 grounded (judge unchecked) |
 | **exp5** | chunking and top-k | same search, different chunk sizes / overlap / number of chunks | all 37 | ✅ done: dense at an equal 7,500-char budget: sections 23/32 > c500 22 > c1000 21 > c1500 19 > c2500 11 (512-token limit). Answers on sections: 25/32 correct, 2 partial, 1 wrong, refused 4; none 4/5 (q37 non-answer). Ship bar missed on q37 |
 | **exp6** | file vs vector database | (a decision, not an answer test) | n/a | ✅ decided: **no vector database** for this project. 143–370 chunks, exact search < 1 ms, no vector skipped. See "Experiment 6" below |
-| **exp7** | contextual retrieval + reranking | better chunks: context added, results reordered | all 37 | ⬜ |
+| **exp7** | contextual retrieval + reranking | better chunks: context added, results reordered | all 37 | ✅ 7a contextual retrieval (Haiku, whole document + file name, search only): hit @ 7,500 23 → 24 (+q23, q30, −q10), chunks over 512 tokens 6 → 24. Answers: 26/32 correct, 2 partial, 1 wrong, refused 3; none 5/5. **First run to pass the ship bar** (narrowly: +1 correct, one none flip). ⬜ 7b reranking |
 | **exp8** | the answer step | best retrieval + a stricter answer prompt (citations, "I don't know") | all 37 | ⬜ |
 
 ## Experiment 1: no RAG. "Do we even need search?"

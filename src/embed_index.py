@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 import json
 import numpy as np
@@ -15,6 +16,14 @@ def count_tokens(model, text):
     return len(model.tokenizer.tokenize(text)) + 2
 
 
+def embed_text(chunk):
+    # Contextual retrieval: the context goes in front of the chunk. Chunks without a context are embedded as before.
+    if "context" not in chunk:
+        return chunk["text"]
+    context = re.sub(r"^\s*(short )?context\s*:\s*", "", chunk["context"], flags=re.I)  # strip the "Context:" leak
+    return context + "\n\n" + chunk["text"]
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     settings = config.load_config()
@@ -24,8 +33,10 @@ if __name__ == "__main__":
 
     # 1. The chunks, in their saved order. Row i of the embeddings = chunks[i].
     chunks = chunker.load_chunks(index_dir)
-    texts = [c["text"] for c in chunks]
-    print(f"{len(chunks)} chunks from {index_dir}/chunks.jsonl")
+    texts = [embed_text(c) for c in chunks]
+    with_context = sum(1 for c in chunks if "context" in c)
+    embedded = "context + text" if with_context else "text"
+    print(f"{len(chunks)} chunks from {index_dir}/chunks.jsonl, embedding: {embedded} ({with_context} with a context)")
 
     # 2. The model. The first time, this downloads it (~130 MB); after that it loads from the cache.
     print(f"loading {MODEL_NAME} ...")
@@ -56,6 +67,7 @@ if __name__ == "__main__":
         "chunk_count": len(chunks),
         "dim": int(embeddings.shape[1]),
         "normalized": True,
+        "embedded": embedded,
         "max_tokens": limit,
         "chunks_over_limit": len(too_long),
         "chunk_ids": [c["chunk_id"] for c in chunks],
